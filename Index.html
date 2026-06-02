@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { padding: 20px; background-color: #f8f9fa; }
+    .card { margin-top: 20px; }
+    .header-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;}
+    .sync-status { font-size: 0.85rem; color: #6c757d; margin-top: 5px; text-align: right;}
+  </style>
+</head>
+<body>
+
+<div class="container">
+  
+  <div class="header-bar">
+    <h3 class="text-primary m-0">Tra Cứu Thông Số Máy</h3>
+    <div>
+      <button id="btnSync" class="btn btn-outline-success btn-sm" onclick="manualSync()">
+        🔄 Làm mới Dữ liệu
+      </button>
+      <div id="syncStatus" class="sync-status">Đang đợi đồng bộ...</div>
+    </div>
+  </div>
+  
+  <!-- Bộ lọc -->
+  <div class="row g-3">
+    <div class="col-md-4">
+      <label>Máy Trộn</label>
+      <select id="machine" class="form-select" onchange="updateProducts()">
+        <option value="">-- Chọn Máy --</option>
+      </select>
+    </div>
+    <div class="col-md-4">
+      <label>Tên Sản Phẩm</label>
+      <select id="product" class="form-select" onchange="updateColors()" disabled>
+        <option value="">-- Chọn SP --</option>
+      </select>
+    </div>
+    <div class="col-md-4">
+      <label>Màu</label>
+      <select id="color" class="form-select" onchange="fetchData()" disabled>
+        <option value="">-- Chọn Màu --</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Hiển thị kết quả -->
+  <div class="card shadow-sm" style="display:none;" id="resultCard">
+    <div class="card-body text-center" id="loading" style="display:none;">
+      <div class="spinner-border text-primary" role="status"></div>
+      <p>Đang tải thông số...</p>
+    </div>
+    
+    <div class="table-responsive" id="dataTable" style="display:none;">
+      <table class="table table-bordered table-hover align-middle">
+        <thead class="table-dark">
+          <tr>
+            <th>Mã Vật Tư</th>
+            <th>Loại</th>
+            <th>Thông Số</th>
+            <th>Batch Khảo Sát</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody">
+          <!-- Data render here -->
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  let filterData = {};
+  let tempBatchesData = {};
+
+  window.onload = function() {
+    // 1. Tải danh sách bộ lọc
+    google.script.run.withSuccessHandler(function(data) {
+      filterData = data;
+      let machineSelect = document.getElementById("machine");
+      data.machines.forEach(m => {
+        let opt = document.createElement("option");
+        opt.value = opt.text = m;
+        machineSelect.add(opt);
+      });
+    }).getInitialFilters();
+
+    // 2. Chạy ngầm hàm đồng bộ Augmentir ngay khi mở app
+    triggerAutoSync();
+
+    // 3. Cài đặt tự động đồng bộ mỗi 15 phút (15 * 60 * 1000 ms)
+    setInterval(triggerAutoSync, 900000); 
+  };
+
+  // --- LOGIC ĐỒNG BỘ DỮ LIỆU (AUGMENTIR) ---
+  function manualSync() {
+    let btn = document.getElementById("btnSync");
+    let status = document.getElementById("syncStatus");
+    btn.disabled = true;
+    btn.innerHTML = "⏳ Đang đồng bộ...";
+    status.innerHTML = "Đang kéo dữ liệu từ hệ thống...";
+
+    google.script.run.withSuccessHandler(function(res) {
+      btn.disabled = false;
+      btn.innerHTML = "🔄 Làm mới Dữ liệu";
+      if(res.success) {
+        status.innerHTML = `<span class="text-success">${res.message}</span>`;
+      } else {
+        status.innerHTML = `<span class="text-danger">${res.message}</span>`;
+      }
+    }).triggerUpdateFromApp();
+  }
+
+  function triggerAutoSync() {
+    let status = document.getElementById("syncStatus");
+    status.innerHTML = "Đang chạy đồng bộ ngầm...";
+    google.script.run.withSuccessHandler(function(res) {
+      if(res.success) {
+        status.innerHTML = `<span class="text-success">${res.message} (Auto)</span>`;
+      }
+    }).triggerUpdateFromApp();
+  }
+
+  // --- LOGIC BỘ LỌC VÀ HIỂN THỊ BẢNG ---
+  function updateProducts() {
+    let machine = document.getElementById("machine").value;
+    let prodSelect = document.getElementById("product");
+    let colorSelect = document.getElementById("color");
+    
+    prodSelect.innerHTML = '<option value="">-- Chọn SP --</option>';
+    colorSelect.innerHTML = '<option value="">-- Chọn Màu --</option>';
+    colorSelect.disabled = true;
+
+    if (machine && filterData.products[machine]) {
+      prodSelect.disabled = false;
+      filterData.products[machine].forEach(p => {
+        let opt = document.createElement("option");
+        opt.value = opt.text = p;
+        prodSelect.add(opt);
+      });
+    } else {
+      prodSelect.disabled = true;
+    }
+  }
+
+  function updateColors() {
+    let machine = document.getElementById("machine").value;
+    let product = document.getElementById("product").value;
+    let colorSelect = document.getElementById("color");
+    
+    colorSelect.innerHTML = '<option value="">-- Chọn Màu --</option>';
+    let prodKey = machine + "_" + product;
+    
+    if (product && filterData.colors[prodKey]) {
+      colorSelect.disabled = false;
+      filterData.colors[prodKey].forEach(c => {
+        let opt = document.createElement("option");
+        opt.value = opt.text = c;
+        colorSelect.add(opt);
+      });
+    } else {
+      colorSelect.disabled = true;
+    }
+  }
+
+  function fetchData() {
+    let machine = document.getElementById("machine").value;
+    let product = document.getElementById("product").value;
+    let color = document.getElementById("color").value;
+
+    if(machine && product && color) {
+      document.getElementById("resultCard").style.display = "block";
+      document.getElementById("loading").style.display = "block";
+      document.getElementById("dataTable").style.display = "none";
+      google.script.run.withSuccessHandler(renderTable).getRecipeData(machine, product, color);
+    }
+  }
+
+  function renderTable(data) {
+    document.getElementById("loading").style.display = "none";
+    document.getElementById("dataTable").style.display = "block";
+    let tbody = document.getElementById("tableBody");
+    tbody.innerHTML = "";
+
+    data.forEach((row, index) => {
+      let tr = document.createElement("tr");
+      tr.innerHTML += `<td>${row.maVatTu}</td><td>${row.loai}</td>`;
+      tr.innerHTML += `<td id="thongSo_${index}" class="fw-bold text-success fs-5">${row.thongSo}</td>`;
+      
+      let tdBatch = document.createElement("td");
+      tdBatch.innerHTML = `
+        <div class="input-group">
+          <span class="input-group-text">${row.batchMoiNhat || 'N/A'}</span>
+          <button class="btn btn-outline-secondary btn-sm" onclick="loadOldBatches(this, ${index}, '${row.machine}', '${row.maVatTu}', ${row.klLayMau}, ${row.phanTram}, '${row.loai}')">
+            Đổi Batch
+          </button>
+        </div>
+        <div id="batchSelectDiv_${index}" class="mt-2" style="display:none;"></div>
+      `;
+      tr.appendChild(tdBatch);
+      tbody.appendChild(tr);
+    });
+  }
+
+  // --- LOGIC ĐỔI BATCH & TÌM KIẾM ---
+  function loadOldBatches(btn, index, machine, maVatTu, klLayMau, phanTram, loai) {
+    btn.innerHTML = "Đang tải...";
+    btn.disabled = true;
+
+    // ĐÃ UPDATE: Lấy thẳng tên Sản Phẩm và Màu đang được chọn trên màn hình
+    let product = document.getElementById("product").value;
+    let color = document.getElementById("color").value;
+
+    google.script.run.withSuccessHandler(function(batches) {
+      btn.innerHTML = "Đổi Batch";
+      btn.disabled = false;
+      
+      let div = document.getElementById(`batchSelectDiv_${index}`);
+      if(batches.length === 0) {
+        div.innerHTML = "<small class='text-danger'>Không tìm thấy Batch cũ</small>";
+      } else {
+        tempBatchesData[index] = batches;
+        let html = `
+          <input type="text" class="form-control form-control-sm mb-1 border-primary" placeholder="🔍 Nhập mã batch để tìm..." oninput="searchBatch(${index}, this.value)">
+          <select id="batchDropdown_${index}" class="form-select form-select-sm" onchange="updateThongSo(${index}, this)">
+          </select>
+        `;
+        div.innerHTML = html;
+        renderBatchDropdown(index, "");
+      }
+      div.style.display = "block";
+    }).getBatchesAndRecalculate(machine, maVatTu, klLayMau, phanTram, loai, product, color); // Truyền thêm 2 biến vào backend
+  }
+
+  function searchBatch(index, keyword) {
+    renderBatchDropdown(index, keyword.toLowerCase());
+  }
+
+  function renderBatchDropdown(index, keyword) {
+    let select = document.getElementById(`batchDropdown_${index}`);
+    select.innerHTML = '<option value="">-- Chọn Batch Cũ --</option>'; 
+    
+    let filteredBatches = tempBatchesData[index].filter(b => 
+      b.batchId.toString().toLowerCase().includes(keyword)
+    );
+    
+    filteredBatches.forEach(b => {
+      let opt = document.createElement("option");
+      opt.value = b.newThongSo;
+      opt.text = `${b.batchId} (Hz: ${b.hz})`;
+      select.appendChild(opt);
+    });
+  }
+
+  function updateThongSo(index, selectElement) {
+    if(selectElement.value !== "") {
+      let tdThongSo = document.getElementById(`thongSo_${index}`);
+      tdThongSo.innerHTML = selectElement.value + " <br><span class='badge bg-warning text-dark'>Đã tính lại</span>";
+    }
+  }
+</script>
+
+</body>
+</html>
